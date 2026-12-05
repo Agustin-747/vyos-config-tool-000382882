@@ -34,6 +34,18 @@ def ask(prompt, current=None):
     return current
 
 
+def build_description_commands(pairs):
+    """Turn [['eth0', 'WAN'], ...] into VyOS 'set' commands."""
+    commands = []                                  # start with an empty list
+    for iface, text in pairs:                      # each pair splits into 2 variables
+        iface = valid_interface(iface)             # stop if the name is bad
+        text = text.replace("'", "").strip()       # remove ' so it can't break the command
+        if not text:
+            raise ValueError(f"The description for {iface} is empty.")
+        commands.append(f"set interfaces ethernet {iface} description '{text}'")
+    return commands
+
+
 def build_parser():
     parser = argparse.ArgumentParser(
         prog="vyos_config.py",
@@ -55,16 +67,30 @@ def build_parser():
 
 
 def main():
-    args = build_parser().parse_args()
-    print(args.desc)
+    parser = build_parser()
+    args = parser.parse_args()
+
+    if not args.desc:
+        parser.print_help()
+        print("\nError: choose at least one option: --desc")
+        sys.exit(2)
     try:
         args.host = valid_ipv4(ask("IPv4 address of the VyOS device", args.host), "Host")
+        commands = []
+        if args.desc:
+            commands += build_description_commands(args.desc)
     except ValueError as err:
         sys.exit(f"Error: {err}")
     except (KeyboardInterrupt, EOFError):
         sys.exit("\nCancelled.")
 
-    print(f"Target: {args.username}@{args.host}:{args.port} (VyOS {args.vyos_version})")
+    print(f"\nCommands for {args.host}:")
+    for command in commands:
+        print(f"  {command}")
+    if args.dry_run:
+        print("\nDry run: nothing was sent to the device.")
+        return
+    print("\n(Connecting to the device comes in stage 4.)")
 
 
 if __name__ == "__main__":
