@@ -19,6 +19,13 @@ def valid_ipv4(text, label):
         raise ValueError(f"{label} '{text}' is not a valid IPv4 address.")
 
 
+def valid_network(text, label):
+    """Return the network if it's a valid IPv4 network/prefix, otherwise raise ValueError."""
+    try:
+        return str(ipaddress.IPv4Network(text, strict=True))
+    except ValueError:
+        raise ValueError(f"{label} '{text}' is not a valid IPv4 network (example: 192.168.10.0/24).")
+
 def valid_interface(name):
     """Check that the name looks like a VyOS interface, e.g. eth0 or eth1."""
     if not re.match(r"^eth\d+$", name):
@@ -45,6 +52,24 @@ def build_description_commands(pairs):
             raise ValueError(f"The description for {iface} is empty.")
         commands.append(f"set interfaces ethernet {iface} description '{text}'")
     return commands
+
+def build_nat_commands(args):
+    """Build the VyOS source NAT (masquerade) commands."""
+    outbound = valid_interface(ask("NAT outbound (internet-facing) interface, e.g. eth0", args.nat_outbound))
+    source = valid_network(ask("NAT inside network, e.g. 192.168.10.0/24", args.nat_source), "NAT source network")
+    base = f"set nat source rule {args.nat_rule}"
+
+    if args.vyos_version == "1.3":
+        out_cmd = f"{base} outbound-interface '{outbound}'"
+    else:
+        out_cmd = f"{base} outbound-interface name '{outbound}'"
+
+    return [
+        f"{base} description 'Masquerade {source} out {outbound}'",
+        out_cmd,
+        f"{base} source address '{source}'",
+        f"{base} translation address 'masquerade'",
+    ]
 
 
 def push_to_device(args, commands):
@@ -103,6 +128,11 @@ def build_parser():
     desc = parser.add_argument_group("interface descriptions")
     desc.add_argument("--desc", nargs=2, action="append", metavar=("INTERFACE", "TEXT"),
                       help="set an interface description; repeat for more interfaces")
+    nat = parser.add_argument_group("NAT")
+    nat.add_argument("--nat", action="store_true", help="enable source NAT (masquerade)")
+    nat.add_argument("--nat-outbound", metavar="IFACE", help="outside interface, e.g. eth0")
+    nat.add_argument("--nat-source", metavar="NETWORK", help="inside network, e.g. 192.168.10.0/24")
+    nat.add_argument("--nat-rule", type=int, default=100, help="NAT rule number (default: 100)")
     parser.add_argument("--dry-run", action="store_true",
                         help="show the commands without connecting to the device")
     return parser
@@ -112,15 +142,17 @@ def main():
     parser = build_parser()
     args = parser.parse_args()
 
-    if not args.desc:
+    if not (args.desc or args.nat):
         parser.print_help()
-        print("\nError: choose at least one option: --desc")
+        print("\nError: choose at least one option: --desc or --nat")
         sys.exit(2)
     try:
         args.host = valid_ipv4(ask("IPv4 address of the VyOS device", args.host), "Host")
         commands = []
         if args.desc:
             commands += build_description_commands(args.desc)
+        if args.nat:
+            commands += build_nat_commands(args)
     except ValueError as err:
         sys.exit(f"Error: {err}")
     except (KeyboardInterrupt, EOFError):
