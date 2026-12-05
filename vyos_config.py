@@ -6,6 +6,7 @@ Author: Agustin Valenzuela (000382882)
 
 import argparse
 import ipaddress
+import re
 import sys
 
 
@@ -15,6 +16,13 @@ def valid_ipv4(text, label):
         return str(ipaddress.IPv4Address(text))
     except ipaddress.AddressValueError:
         raise ValueError(f"{label} '{text}' is not a valid IPv4 address.")
+
+
+def valid_interface(name):
+    """Check that the name looks like a VyOS interface, e.g. eth0 or eth1."""
+    if not re.match(r"^eth\d+$", name):
+        raise ValueError(f"Interface '{name}' is not a valid interface name (example: eth0).")
+    return name
 
 
 def ask(prompt, current=None):
@@ -38,6 +46,9 @@ def build_parser():
     conn.add_argument("--port", default=22, type=int, help="SSH port (default: 22)")
     conn.add_argument("--vyos-version", choices=["1.3", "1.4"], default="1.4",
                       help="VyOS command syntax (default: 1.4)")
+    desc = parser.add_argument_group("interface descriptions")
+    desc.add_argument("--desc", nargs=2, action="append", metavar=("INTERFACE", "TEXT"),
+                      help="set an interface description; repeat for more interfaces")
     parser.add_argument("--dry-run", action="store_true",
                         help="show the commands without connecting to the device")
     return parser
@@ -45,6 +56,7 @@ def build_parser():
 
 def main():
     args = build_parser().parse_args()
+    print(args.desc)
     try:
         args.host = valid_ipv4(ask("IPv4 address of the VyOS device", args.host), "Host")
     except ValueError as err:
