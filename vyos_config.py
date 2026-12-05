@@ -5,6 +5,7 @@ Author: Agustin Valenzuela (000382882)
 """
 
 import argparse
+import getpass
 import ipaddress
 import re
 import sys
@@ -45,6 +46,47 @@ def build_description_commands(pairs):
         commands.append(f"set interfaces ethernet {iface} description '{text}'")
     return commands
 
+
+def push_to_device(args, commands):
+    """Log in to the VyOS router, apply the commands, commit and save."""
+    try:
+        from netmiko import ConnectHandler
+        from netmiko.exceptions import NetmikoAuthenticationException, NetmikoTimeoutException
+    except ImportError:
+        sys.exit("The 'netmiko' module is required. Install it with:  pip install netmiko")
+
+    password = args.password or getpass.getpass(f"Password for {args.username}@{args.host}: ")
+    device = {
+        "device_type": "vyos",
+        "host": args.host,
+        "username": args.username,
+        "password": password,
+        "port": args.port,
+    }
+
+    print(f"Connecting to {args.host} ...")
+    try:
+        conn = ConnectHandler(**device)
+    except NetmikoAuthenticationException:
+        print("Error: login failed. Check the username and password.")
+        return False
+    except NetmikoTimeoutException:
+        print(f"Error: could not reach {args.host}. Check the IP and that SSH is enabled.")
+        return False
+
+    try:
+        output = conn.send_config_set(commands, exit_config_mode=False)
+        if "Invalid command" in output or "Set failed" in output:
+            print("Error: VyOS rejected a command. Nothing was committed.\n" + output)
+            conn.exit_config_mode()
+            return False
+        conn.commit()
+        conn.send_command_timing("save")
+        conn.exit_config_mode()
+        print("Configuration committed and saved.")
+        return True
+    finally:
+        conn.disconnect()
 
 def build_parser():
     parser = argparse.ArgumentParser(
@@ -90,7 +132,8 @@ def main():
     if args.dry_run:
         print("\nDry run: nothing was sent to the device.")
         return
-    print("\n(Connecting to the device comes in stage 4.)")
+    ok = push_to_device(args, commands)
+    sys.exit(0 if ok else 1) 
 
 
 if __name__ == "__main__":
