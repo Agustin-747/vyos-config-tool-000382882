@@ -72,6 +72,32 @@ def build_nat_commands(args):
     ]
 
 
+def build_dhcp_commands(args):
+    """Build a DHCP scope, checking that the range and gateway make sense."""
+    network = ipaddress.IPv4Network(valid_network(ask("DHCP network, e.g. 192.168.10.0/24", args.dhcp_network), "DHCP network"))
+    start = ipaddress.IPv4Address(valid_ipv4(ask("DHCP range start", args.dhcp_start), "DHCP start"))
+    stop = ipaddress.IPv4Address(valid_ipv4(ask("DHCP range end", args.dhcp_stop), "DHCP end"))
+    router = ipaddress.IPv4Address(valid_ipv4(ask("Default gateway for clients", args.dhcp_router), "Gateway"))
+    dns = valid_ipv4(args.dhcp_dns or str(router), "DHCP DNS server")
+
+    for label, address in (("Start", start), ("End", stop), ("Gateway", router)):
+        if address not in network:
+            raise ValueError(f"{label} address {address} is not inside {network}.")
+    if start > stop:
+        raise ValueError(f"Range start {start} must come before range end {stop}.")
+    if start <= router <= stop:
+        raise ValueError(f"Gateway {router} is inside the range {start}-{stop}. Move it outside the range.")
+
+    base = f"set service dhcp-server shared-network-name {args.dhcp_name} subnet {network}"
+    if args.vyos_version == "1.3":
+        commands = [f"{base} default-router '{router}'", f"{base} name-server '{dns}'"]
+    else:
+        commands = [f"{base} subnet-id '1'", f"{base} option default-router '{router}'",
+                    f"{base} option name-server '{dns}'"]
+    commands += [f"{base} range 0 start '{start}'", f"{base} range 0 stop '{stop}'"]
+    return commands
+
+
 def push_to_device(args, commands):
     """Log in to the VyOS router, apply the commands, commit and save."""
     try:
@@ -135,6 +161,14 @@ def build_parser():
     nat.add_argument("--nat-rule", type=int, default=100, help="NAT rule number (default: 100)")
     parser.add_argument("--dry-run", action="store_true",
                         help="show the commands without connecting to the device")
+    dhcp = parser.add_argument_group("DHCP server")
+    dhcp.add_argument("--dhcp", action="store_true", help="configure a DHCP scope")
+    dhcp.add_argument("--dhcp-name", default="LAN", help="shared network name (default: LAN)")
+    dhcp.add_argument("--dhcp-network", metavar="NETWORK", help="scope network, e.g. 192.168.10.0/24")
+    dhcp.add_argument("--dhcp-start", metavar="IP", help="first address handed out")
+    dhcp.add_argument("--dhcp-stop", metavar="IP", help="last address handed out")
+    dhcp.add_argument("--dhcp-router", metavar="IP", help="default gateway for clients")
+    dhcp.add_argument("--dhcp-dns", metavar="IP", help="DNS server for clients (default: the gateway)")
     return parser
 
 
@@ -142,10 +176,10 @@ def main():
     parser = build_parser()
     args = parser.parse_args()
 
-    if not (args.desc or args.nat):
+    if not (args.desc or args.nat or args.dhcp):
         parser.print_help()
-        print("\nError: choose at least one option: --desc or --nat")
-        sys.exit(2)
+        print("\nError: choose at least one option: --desc, --nat or --dhcp")
+        sys.exit(2)  
     try:
         args.host = valid_ipv4(ask("IPv4 address of the VyOS device", args.host), "Host")
         commands = []
@@ -153,6 +187,8 @@ def main():
             commands += build_description_commands(args.desc)
         if args.nat:
             commands += build_nat_commands(args)
+        if args.dhcp:
+            commands += build_dhcp_commands(args)
     except ValueError as err:
         sys.exit(f"Error: {err}")
     except (KeyboardInterrupt, EOFError):
