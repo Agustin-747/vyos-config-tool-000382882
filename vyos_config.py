@@ -98,6 +98,23 @@ def build_dhcp_commands(args):
     return commands
 
 
+def build_dns_commands(args):
+    """Set the router's DNS servers, and optionally DNS forwarding for clients."""
+    servers = args.dns_servers or ["8.8.8.8", "1.1.1.1"]
+    servers = [valid_ipv4(s, "DNS server") for s in servers]
+    commands = [f"set system name-server '{s}'" for s in servers]
+
+    if args.dns_listen or args.dns_allow:
+        listen = valid_ipv4(ask("Router IP that clients send DNS queries to", args.dns_listen), "DNS listen address")
+        allow = valid_network(ask("Network allowed to use DNS forwarding, e.g. 192.168.10.0/24", args.dns_allow), "DNS allow-from network")
+        commands += [
+            f"set service dns forwarding listen-address '{listen}'",
+            f"set service dns forwarding allow-from '{allow}'",
+        ]
+        commands += [f"set service dns forwarding name-server '{s}'" for s in servers]
+    return commands
+
+
 def push_to_device(args, commands):
     """Log in to the VyOS router, apply the commands, commit and save."""
     try:
@@ -169,6 +186,11 @@ def build_parser():
     dhcp.add_argument("--dhcp-stop", metavar="IP", help="last address handed out")
     dhcp.add_argument("--dhcp-router", metavar="IP", help="default gateway for clients")
     dhcp.add_argument("--dhcp-dns", metavar="IP", help="DNS server for clients (default: the gateway)")
+    dns = parser.add_argument_group("DNS resolution")
+    dns.add_argument("--dns", action="store_true", help="enable DNS resolution on the router")
+    dns.add_argument("--dns-servers", nargs="+", metavar="IP", help="upstream DNS servers (default: 8.8.8.8 1.1.1.1)")
+    dns.add_argument("--dns-listen", metavar="IP", help="also forward DNS for clients: router IP to listen on")
+    dns.add_argument("--dns-allow", metavar="NETWORK", help="network allowed to use DNS forwarding")
     return parser
 
 
@@ -176,10 +198,11 @@ def main():
     parser = build_parser()
     args = parser.parse_args()
 
-    if not (args.desc or args.nat or args.dhcp):
+    if not (args.desc or args.nat or args.dhcp or args.dns):
         parser.print_help()
-        print("\nError: choose at least one option: --desc, --nat or --dhcp")
-        sys.exit(2)  
+        print("\nError: choose at least one option: --desc, --nat, --dhcp or --dns")
+        sys.exit(2)
+
     try:
         args.host = valid_ipv4(ask("IPv4 address of the VyOS device", args.host), "Host")
         commands = []
@@ -189,6 +212,8 @@ def main():
             commands += build_nat_commands(args)
         if args.dhcp:
             commands += build_dhcp_commands(args)
+        if args.dns:
+            commands += build_dns_commands(args)
     except ValueError as err:
         sys.exit(f"Error: {err}")
     except (KeyboardInterrupt, EOFError):
