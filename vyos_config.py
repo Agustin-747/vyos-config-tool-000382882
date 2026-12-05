@@ -1,0 +1,59 @@
+#!/usr/bin/env python3
+"""
+vyos_config.py - Configure a VyOS router from the command line.
+Author: Agustin Valenzuela (000382882)
+"""
+
+import argparse
+import ipaddress
+import sys
+
+
+def valid_ipv4(text, label):
+    """Return the address if it's a valid IPv4 address, otherwise raise ValueError."""
+    try:
+        return str(ipaddress.IPv4Address(text))
+    except ipaddress.AddressValueError:
+        raise ValueError(f"{label} '{text}' is not a valid IPv4 address.")
+
+
+def ask(prompt, current=None):
+    """Return the current value, or keep asking the user until they type one."""
+    while not current:
+        current = input(f"{prompt}: ").strip()
+        if not current:
+            print("  A value is required.")
+    return current
+
+
+def build_parser():
+    parser = argparse.ArgumentParser(
+        prog="vyos_config.py",
+        description="Configure interface descriptions, NAT, DHCP and DNS on a VyOS router over SSH.",
+    )
+    conn = parser.add_argument_group("connection")
+    conn.add_argument("host", nargs="?", help="IPv4 address of the VyOS device")
+    conn.add_argument("-u", "--username", default="vyos", help="SSH username (default: vyos)")
+    conn.add_argument("-p", "--password", help="SSH password (you'll be prompted if left out)")
+    conn.add_argument("--port", default=22, type=int, help="SSH port (default: 22)")
+    conn.add_argument("--vyos-version", choices=["1.3", "1.4"], default="1.4",
+                      help="VyOS command syntax (default: 1.4)")
+    parser.add_argument("--dry-run", action="store_true",
+                        help="show the commands without connecting to the device")
+    return parser
+
+
+def main():
+    args = build_parser().parse_args()
+    try:
+        args.host = valid_ipv4(ask("IPv4 address of the VyOS device", args.host), "Host")
+    except ValueError as err:
+        sys.exit(f"Error: {err}")
+    except (KeyboardInterrupt, EOFError):
+        sys.exit("\nCancelled.")
+
+    print(f"Target: {args.username}@{args.host}:{args.port} (VyOS {args.vyos_version})")
+
+
+if __name__ == "__main__":
+    main()
