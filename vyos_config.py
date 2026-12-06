@@ -9,6 +9,7 @@ import getpass
 import ipaddress
 import re
 import sys
+from datetime import datetime
 
 
 def valid_ipv4(text, label):
@@ -40,6 +41,16 @@ def ask(prompt, current=None):
         if not current:
             print("  A value is required.")
     return current
+
+LOG_FILE = "vyos_config.log"
+
+
+def log(message):
+    """Add a timestamped line to the log file."""
+    stamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    with open(LOG_FILE, "a", encoding="utf-8") as f:
+        f.write(f"{stamp}  {message}\n")
+
 
 
 def build_description_commands(pairs):
@@ -222,11 +233,14 @@ def main():
     print(f"\nCommands for {args.host}:")
     for command in commands:
         print(f"  {command}")
+    log(f"Built {len(commands)} commands for {args.host}")
     if args.dry_run:
         print("\nDry run: nothing was sent to the device.")
+        log("Dry run: nothing sent")
         return
     ok = push_to_device(args, commands)
-    sys.exit(0 if ok else 1) 
+    log(f"Push to {args.host}: {'success' if ok else 'FAILED'}")
+    sys.exit(0 if ok else 1)
 
 
 if __name__ == "__main__":
