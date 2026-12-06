@@ -11,6 +11,7 @@ import json
 import re
 import sys
 from datetime import datetime
+from pathlib import Path
 
 
 def valid_ipv4(text, label):
@@ -70,6 +71,19 @@ def load_config_file(path, args):
         if getattr(args, key) in (None, False):
             setattr(args, key, value)
 
+
+BACKUP_DIR = Path("backups")
+
+
+def backup_config(conn, host):
+    """Save the router's current config to backups/ before changing it."""
+    BACKUP_DIR.mkdir(exist_ok=True)
+    stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+    path = BACKUP_DIR / f"{host}_{stamp}.txt"
+    config = conn.send_command("show configuration commands")
+    path.write_text(config, encoding="utf-8")
+    print(f"Backup saved to {path}")
+    log(f"Backup of {host} saved to {path}")
 
 
 def build_description_commands(pairs):
@@ -173,6 +187,7 @@ def push_to_device(args, commands):
         return False
 
     try:
+        backup_config(conn, args.host)
         output = conn.send_config_set(commands, exit_config_mode=False)
         if "Invalid command" in output or "Set failed" in output:
             print("Error: VyOS rejected a command. Nothing was committed.\n" + output)
