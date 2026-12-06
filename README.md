@@ -64,3 +64,10 @@ argparse, getpass, ipaddress, json, re, sys, datetime, pathlib (standard library
 ## Error handling
 
 The script checks everything i type before it connects to the router. If an IP address, network, interface name or DHCP range is wrong, it stops and tells me what is wrong, and nothing is sent to the router. If the password is wrong or the router can't be reached, it tells me which problem it is instead of crashing. If the config file is missing or broken, it tells me the file name. If the router says no to a command, nothing gets saved.
+
+## Reflection
+
+1. What did i find challenging or rewarding?
+2. How did this activity help me apply or extend my learning from the Python for Networking course?
+
+Firstly, this assignment was an in-depth configuration of a VyOS networking router device and its interface descriptions, NAT, DHCP and DNS all over SSH. It involved using Git and VS Code with python in the terminal. Because python is format-sensitive especially with indentation, it was challenging to ensure the configuration was done properly. It was also challenging because initially the VM was on the wrong network adapter. It was rewarding to see "configuration committed and saved" at the different steps of the process because it was a good sign of progression.
