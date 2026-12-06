@@ -7,6 +7,7 @@ Author: Agustin Valenzuela (000382882)
 import argparse
 import getpass
 import ipaddress
+import json
 import re
 import sys
 from datetime import datetime
@@ -50,6 +51,24 @@ def log(message):
     stamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     with open(LOG_FILE, "a", encoding="utf-8") as f:
         f.write(f"{stamp}  {message}\n")
+
+
+def load_config_file(path, args):
+    """Fill in options from a JSON file. Options typed on the command line win."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            settings = json.load(f)
+    except FileNotFoundError:
+        raise ValueError(f"Config file '{path}' was not found.")
+    except json.JSONDecodeError as err:
+        raise ValueError(f"Config file '{path}' is not valid JSON: {err}")
+
+    for key, value in settings.items():
+        key = key.replace("-", "_")
+        if not hasattr(args, key):
+            raise ValueError(f"Unknown setting '{key}' in {path}.")
+        if getattr(args, key) in (None, False):
+            setattr(args, key, value)
 
 
 
@@ -189,6 +208,8 @@ def build_parser():
     nat.add_argument("--nat-rule", type=int, default=100, help="NAT rule number (default: 100)")
     parser.add_argument("--dry-run", action="store_true",
                         help="show the commands without connecting to the device")
+    parser.add_argument("--config-file", metavar="FILE",
+                        help="load settings from a JSON file")
     dhcp = parser.add_argument_group("DHCP server")
     dhcp.add_argument("--dhcp", action="store_true", help="configure a DHCP scope")
     dhcp.add_argument("--dhcp-name", default="LAN", help="shared network name (default: LAN)")
@@ -208,6 +229,14 @@ def build_parser():
 def main():
     parser = build_parser()
     args = parser.parse_args()
+
+    if args.config_file:
+        try:
+            load_config_file(args.config_file, args)
+        except ValueError as err:
+            sys.exit(f"Error: {err}")
+        log(f"Loaded settings from {args.config_file}")
+
 
     if not (args.desc or args.nat or args.dhcp or args.dns):
         parser.print_help()
